@@ -1,0 +1,87 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Stamp this build (UTC)
+        run: |
+          VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+          echo "FC_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "FC_BUILD_STAMP=$STAMP" >> "$GITHUB_ENV"
+          echo "FC_APK=fold-console_v${VERSION}_${STAMP}.apk" >> "$GITHUB_ENV"
+
+      - name: Core unit tests (pure Kotlin)
+        run: ./gradlew :core:test --console=plain
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --console=plain
+
+      - name: Android lint (report only)
+        run: ./gradlew :app:lintDebug --console=plain
+
+      - name: Name the APK and write build info
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk "out/$FC_APK"
+          SHA=$(sha256sum "out/$FC_APK" | cut -d' ' -f1)
+          {
+            echo "app: Fold Console"
+            echo "version: $FC_VERSION"
+            echo "build_stamp_utc: $FC_BUILD_STAMP"
+            echo "apk: $FC_APK"
+            echo "apk_sha256: $SHA"
+            echo "signing: debug key of the CI runner (not for store release)"
+            echo "commit: $GITHUB_SHA"
+            echo "ref: $GITHUB_REF_NAME"
+            echo "run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > "out/build-info_${FC_BUILD_STAMP}.txt"
+          cat "out/build-info_${FC_BUILD_STAMP}.txt"
+          echo "### $FC_APK" >> "$GITHUB_STEP_SUMMARY"
+          echo "sha256 \`$SHA\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.FC_APK }}
+          path: |
+            out/${{ env.FC_APK }}
+            out/build-info_${{ env.FC_BUILD_STAMP }}.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload test and lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports_${{ env.FC_BUILD_STAMP }}
+          path: |
+            core/build/reports/tests/
+            app/build/reports/
+          if-no-files-found: ignore
+          retention-days: 14
