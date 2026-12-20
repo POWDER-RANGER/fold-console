@@ -15,7 +15,10 @@ Built and verified:
 
 Verification levels (update as they change):
 - Core tests: verified (local and CI).
-- App compile and APK build: CI only (the authoring machine has no Android SDK).
+- App compile and APK build: verified in CI on 2026-12-20 (PR #1, first run green; APK
+  `fold-console_v0.1.0_20261220T045302Z.apk`, sha256 741140c6376d13d9cf1b281f32008b8a4690b90daa48c94f6bef78ee1323758a).
+  The authoring machine has no Android SDK, so the app layer is only built in CI.
+- Lint: runs in CI as a report; findings not yet triaged (backlog).
 - On-device behavior: **not yet tested on a Galaxy Z Fold.** Everything in the app layer is unverified
   until someone installs the APK and walks through HANDOFF.md's device checklist.
 
